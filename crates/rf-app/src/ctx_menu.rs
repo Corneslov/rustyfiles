@@ -817,6 +817,13 @@ impl FolderView {
                 crate::settings_view::open_page(crate::settings_view::Page::Tags, cx);
             })));
         }
+        // a saved view of the folder under the cursor: the files of a place that answer a question
+        if items.len() == 1 && items[0].is_dir() {
+            let folder = items[0].clone();
+            v.push(Item::action(t!("Görünüm olarak kaydet…"), icon(L::ListFilter), act(me, move |_, w, cx| {
+                crate::views_dialog::open(None, Some(folder.clone()), w, cx);
+            })));
+        }
         if mp.select {
             v.push(Item::sub(t!("Seç"), icon(L::SquareCheck), select_items(me, true, self.is_compared(), cx)));
         }

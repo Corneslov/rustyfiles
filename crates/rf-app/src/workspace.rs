@@ -5408,6 +5408,23 @@ impl Workspace {
 
     /// Right-click on the sidebar's Recycle Bin (discussion 1257): open it, bring the last deleted item back, or empty it, without
     /// opening it first. Both run on a background thread; emptying is asked by Windows, as from the bin's own button.
+    /// The menu of a saved view in the sidebar: what to do with it.
+    fn view_menu(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::fluent_menu::{Item, Menu, MenuIcon};
+        let Some(v) = crate::views::view(cx, id) else { return };
+        let name = v.name.clone();
+        let items = vec![
+            Item::action(t!("Düzenle…"), MenuIcon::Lucide(L::Pencil), move |w: &mut Window, cx: &mut App| {
+                crate::views_dialog::open(Some(id), None, w, cx);
+            }),
+            Item::action(t!("Sil"), MenuIcon::Lucide(L::Trash), move |_, cx: &mut App| {
+                crate::views::update(cx, |f| f.remove(id));
+            }),
+        ];
+        let _ = name;
+        crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+    }
+
     fn recycle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::fluent_menu::{Item, Menu, MenuIcon};
         let pinned = cx.global::<crate::settings::Settings>().sidebar_recycle_place == crate::settings::SidebarRecyclePlace::Pinned;
@@ -7553,6 +7570,18 @@ impl Workspace {
                     }),
                 )
             })
+            .when(matches!(target3, Location::View(_)), |d| {
+                let target4 = target3.clone();
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        if let Location::View(id) = target4.clone() {
+                            this.view_menu(id, window, cx);
+                        }
+                    }),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -8283,6 +8312,29 @@ impl Workspace {
                 L::Tag,
                 crate::tags::color(d.color),
                 crate::tags::display_name(&d),
+                loc,
+                active,
+                false,
+                None,
+                p,
+                cx,
+                &[],
+            ));
+        }
+        // the saved views: a place and a question, asked again every time they are looked at
+        let view_defs = if shown("views") && places_loaded { crate::views::views(cx) } else { Vec::new() };
+        if !view_defs.is_empty() {
+            col = col.child(self.sidebar_fold(header(t!("Filtreler")), t!("Filtreler"), "views", folded("views"), rail, p, cx));
+        }
+        let view_defs = if folded("views") { Vec::new() } else { view_defs };
+        for v in view_defs {
+            let loc = Location::View(v.id);
+            let active = cur == loc;
+            col = col.child(self.sidebar_item(
+                ("sb-view", v.id as usize).into(),
+                L::ListFilter,
+                p.accent,
+                v.name.clone(),
                 loc,
                 active,
                 false,
@@ -10551,7 +10603,7 @@ impl Render for Workspace {
         }
         // the hosted preview handler is a separate window: hide it whenever something of ours
         // could be under it (pane closed, a dialog or the Status Center open, palette, bulk rename)
-        let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.quick_jump.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx) || crate::tag_names::is_open(window, cx) || crate::torrent_choice::is_open(window, cx);
+        let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.quick_jump.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx) || crate::tag_names::is_open(window, cx) || crate::views_dialog::is_open(window, cx) || crate::torrent_choice::is_open(window, cx);
         let covered = !pane_shown || overlay_open || self.quick_look.is_some();
         self.preview.update(cx, |pv, _| pv.set_occluded(covered));
         // the window the shell engine's questions belong to (issue 187: they opened behind it)
@@ -11144,6 +11196,7 @@ impl Render for Workspace {
             .children(crate::prompt::current(window, cx))
             .children(crate::prop_chooser::overlay(window, cx))
             .children(crate::tag_names::overlay(window, cx))
+            .children(crate::views_dialog::overlay(window, cx))
             .children(crate::torrent_choice::overlay(window, cx))
             .children(crate::conflict_dialog::current(window, cx))
             .children(crate::organizer::overlay(window, cx))

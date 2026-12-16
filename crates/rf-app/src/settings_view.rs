@@ -3970,6 +3970,10 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     let on = shown("tags");
                     move |_, cx| settings::update(cx, |s| show_section(s, "tags", !on))
                 })),
+                sub(&pp, t!("Görünümler"), Some(t!("Kaydedilmiş görünümler: bir klasörün dosyaları, bir kez yazılan soruya cevap verir")), switch("sb-views", &pp, shown("views"), {
+                    let on = shown("views");
+                    move |_, cx| settings::update(cx, |s| show_section(s, "views", !on))
+                })),
                 // (discussion 720)
                 sub(&pp, t!("Geri Dönüşüm Kutusu"), None, switch("sb-recycle-shown", &pp, shown("recycle"), {
                     let on = shown("recycle");

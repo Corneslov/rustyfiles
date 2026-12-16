@@ -106,6 +106,8 @@ mod stopped_drives;
 mod usb_hotkey;
 mod transfer_view;
 mod tags;
+mod views;
+mod views_dialog;
 mod undo;
 mod preview;
 mod preview_trace;
@@ -1517,6 +1519,7 @@ pub fn main() {
         settings::apply_component_theme(cx);
         settings::prewarm_icon_pack(cx);
         cx.set_global(tags::load());
+        cx.set_global(views::load());
         cx.set_global(stopped_drives::StoppedDrives::default());
         // (the file manager alone tidies the tags: the dock process has its own copy of them, and one writer is enough)
         if !background::DOCK_PROCESS.load(std::sync::atomic::Ordering::Relaxed) {

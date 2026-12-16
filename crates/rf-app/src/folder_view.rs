@@ -2330,6 +2330,7 @@ impl FolderView {
             Location::RecycleBin => L::Trash,
             Location::Search { .. } => L::Search,
             Location::Tag(_) => L::Tag,
+            Location::View(_) => L::ListFilter,
             Location::Library { .. } => L::Library,
             Location::Shell { parsing, .. } if parsing.eq_ignore_ascii_case(rf_win::shellfolder::THIS_PC) => L::Monitor,
             Location::Shell { .. } => L::Usb,
@@ -3624,6 +3625,76 @@ impl FolderView {
                         break;
                     }
                 }
+            }));
+            cx.notify();
+            return;
+        }
+        if let Location::View(id) = self.location().clone() {
+            // a saved view: the files of its folder that answer its question. The folder is read
+            // and the question asked off the interface thread, like a listing.
+            let Some(view) = crate::views::view(cx, id) else {
+                self.loading = false;
+                cx.notify();
+                return;
+            };
+            let store = cx.global::<crate::tags::Tags>().0.clone();
+            self.loading = true;
+            self.load_started = Instant::now();
+            let generation = self.generation;
+            let (tx, mut rx) = mpsc::unbounded::<Msg>();
+            std::thread::spawn(move || {
+                let facts = rf_win::organize::scan(
+                    &view.folder,
+                    view.subfolders,
+                    crate::organizer::classify,
+                    &rf_core::organize::ProtectedPaths::default(),
+                    &|| false,
+                );
+                let now = crate::organizer::now_ms();
+                let paths: Vec<PathBuf> = facts
+                    .into_iter()
+                    .filter(|f| {
+                        let mut f = f.clone();
+                        f.contexts = store.contexts_of(&f.path);
+                        view.matches(&f, now)
+                    })
+                    .map(|f| f.path)
+                    .collect();
+                #[cfg(windows)]
+                use std::os::windows::fs::MetadataExt;
+                let mut es = Vec::new();
+                let mut ps: Vec<Arc<std::path::Path>> = Vec::new();
+                for p in paths {
+                    let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+                    let kind = if m.is_dir() { rf_core::EntryKind::Dir } else { rf_core::EntryKind::File };
+                    #[cfg(windows)]
+                    let (size, mod_ms, cre_ms, attrs) = (
+                        m.file_size(),
+                        format::filetime_to_unix_ms(m.last_write_time()),
+                        format::filetime_to_unix_ms(m.creation_time()),
+                        m.file_attributes(),
+                    );
+                    #[cfg(not(windows))]
+                    let (size, mod_ms, cre_ms, attrs) = {
+                        let ms = |t: std::io::Result<std::time::SystemTime>| {
+                            t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
+                        };
+                        (if m.is_dir() { 0 } else { m.len() }, ms(m.modified()), ms(m.created()), 0u32)
+                    };
+                    let (entry, parent) = tagged_hit(&p, kind, size, mod_ms, cre_ms, attrs);
+                    es.push(entry);
+                    ps.push(parent);
+                }
+                let n = es.len();
+                let _ = tx.unbounded_send(Msg::Hits(es, ps));
+                let _ = tx.unbounded_send(Msg::Done(Ok(n)));
+            });
+            self._load_task = Some(cx.spawn(async move |this, cx| {
+                let mut msgs = Vec::new();
+                while let Some(m) = rx.next().await {
+                    msgs.push(m);
+                }
+                let _ = this.update(cx, |v, cx| v.apply(generation, msgs, cx));
             }));
             cx.notify();
             return;
