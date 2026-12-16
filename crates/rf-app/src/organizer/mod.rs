@@ -241,7 +241,14 @@ pub enum Source {
 }
 
 /// Collects the facts and makes the plan. Blocking: run it off the UI thread.
-pub fn make_plan(rules: &[Rule], source: &Source, skip: &std::collections::HashSet<String>, protected: &ProtectedPaths, cancelled: &dyn Fn() -> bool) -> Plan {
+pub fn make_plan(
+    rules: &[Rule],
+    source: &Source,
+    skip: &std::collections::HashSet<String>,
+    protected: &ProtectedPaths,
+    tags: &rf_core::tags::TagStore,
+    cancelled: &dyn Fn() -> bool,
+) -> Plan {
     // A rule whose folder is protected only once the path is resolved is left out here and reported
     // like the others the engine refuses.
     let mut rules: Vec<Rule> = rules.to_vec();
@@ -261,6 +268,10 @@ pub fn make_plan(rules: &[Rule], source: &Source, skip: &std::collections::HashS
     };
     if !skip.is_empty() {
         facts.retain(|f| !skip.contains(&norm(&f.path)));
+    }
+    // the contexts the files are in: a rule that asks about a project, a client or a state needs them
+    for f in &mut facts {
+        f.contexts = tags.contexts_of(&f.path);
     }
     let mut plan = plan_facts(&rules, &facts, protected);
     plan.unusable.extend(resolved);

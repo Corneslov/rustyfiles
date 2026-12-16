@@ -313,6 +313,30 @@ pub fn date(ms: i64) -> String {
     local_date(&dt)
 }
 
+/// The date alone in ISO 8601, "2026-11-05": the form a date is typed in. The system's own short
+/// date is regional ("05.11.2026") and cannot be read back, so a date the user types is this one.
+pub fn date_iso(ms: i64) -> String {
+    if ms == 0 {
+        return String::new();
+    }
+    let chrono::LocalResult::Single(dt) = Local.timestamp_millis_opt(ms) else { return String::new() };
+    dt.format("%Y-%m-%d").to_string()
+}
+
+/// The moment of the day a date names, in Unix milliseconds: the local midnight of that day.
+pub fn date_iso_ms(text: &str) -> Option<i64> {
+    let t = text.trim();
+    if t.len() != 10 {
+        return None;
+    }
+    let year: i32 = t.get(0..4)?.parse().ok()?;
+    let month: u32 = t.get(5..7)?.parse().ok()?;
+    let day: u32 = t.get(8..10)?.parse().ok()?;
+    let date = chrono::NaiveDate::from_ymd_opt(year, month, day)?;
+    let midnight = date.and_hms_opt(0, 0, 0)?;
+    Local.from_local_datetime(&midnight).single().map(|dt| dt.timestamp_millis())
+}
+
 fn datetime_with(ms: i64, style: DateStyle, now: i64, en: bool) -> String {
     // Only 0 is "no time": a negative one is a real date before 1970 (issue 2615), and NTFS goes back to 1601.
     if ms == 0 {
@@ -367,6 +391,23 @@ pub fn duration_secs_from_100ns(ticks: u64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_date_written_in_iso_is_read_back() {
+        let now = 1_800_000_000_000i64;
+        let iso = date_iso(now);
+        assert_eq!(iso.len(), 10, "{iso}");
+        // the day it names, at its local midnight
+        let midnight = date_iso_ms(&iso).expect("read back");
+        let day = 86_400_000;
+        assert!(midnight <= now && now - midnight < day, "the day the date names");
+        // and the same day written the other way round
+        assert_eq!(date_iso(midnight), iso);
+        // a date that is not one is not read
+        assert!(date_iso_ms("05.11.2026").is_none());
+        assert!(date_iso_ms("2026-13-45").is_none());
+        assert!(date_iso_ms("").is_none());
+    }
 
     #[test]
     fn sizes() {

@@ -93,6 +93,16 @@ pub enum Condition {
     Size { cmp: Cmp, bytes: u64 },
     /// The time field is more / less than `days` days ago.
     Age { field: TimeField, cmp: Cmp, days: u32 },
+    /// In the context with this name. `Cmp::Greater` is "in it", `Cmp::Less` is "not in it".
+    Context { name: String, op: Cmp },
+    /// In that many contexts or more (`Cmp::Greater`) or fewer (`Cmp::Less`).
+    ContextCount { cmp: Cmp, n: u32 },
+    /// In the state with this name (a context of the kind State).
+    State { name: String },
+    /// In no context at all.
+    Orphan,
+    /// Changed after this moment (Unix milliseconds).
+    Changed { since: i64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +151,22 @@ impl Default for Rule {
     }
 }
 
+/// What a context looks like to the rules: a tag with a kind (a project, a client, a language, a
+/// state) that the file carries. The caller fills them in from the tag store; the engine never
+/// touches the store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextFact {
+    pub id: u32,
+    pub name: String,
+    pub kind: crate::tags::ContextKind,
+}
+
+impl ContextFact {
+    pub fn new(id: u32, name: impl Into<String>, kind: crate::tags::ContextKind) -> Self {
+        Self { id, name: name.into(), kind }
+    }
+}
+
 /// What a file looks like to the rules. The caller collects these (one `stat` per file); the
 /// engine never touches the disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,13 +184,22 @@ pub struct FileFact {
     /// For a shortcut (.lnk): the folder or file it points to. A shortcut to a rule's own
     /// destination stays where it is.
     pub link_target: Option<PathBuf>,
+    /// The contexts the file carries: what a rule about a project, a client, a language or a
+    /// state sees.
+    pub contexts: Vec<ContextFact>,
 }
 
 impl FileFact {
     pub fn new(path: impl Into<PathBuf>, size: u64, modified_ms: i64, created_ms: i64, kind: FileKind) -> Self {
         let path = path.into();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Self { path, name, size, modified_ms, created_ms, kind, hidden: false, link_target: None }
+        Self { path, name, size, modified_ms, created_ms, kind, hidden: false, link_target: None, contexts: Vec::new() }
+    }
+
+    /// The file with the contexts it carries.
+    pub fn with_contexts(mut self, contexts: Vec<ContextFact>) -> Self {
+        self.contexts = contexts;
+        self
     }
 }
 
@@ -202,7 +237,8 @@ impl Condition {
             Condition::Name { text, .. } => text.trim().is_empty(),
             Condition::Extension { list } => list.iter().all(|e| clean_ext(e).is_empty()),
             Condition::Kind { kinds } => kinds.is_empty(),
-            Condition::Size { .. } | Condition::Age { .. } => false,
+            Condition::Size { .. } | Condition::Age { .. } | Condition::ContextCount { .. } | Condition::Orphan | Condition::Changed { .. } => false,
+            Condition::Context { name, .. } | Condition::State { name } => name.trim().is_empty(),
         }
     }
 
@@ -244,6 +280,27 @@ impl Condition {
                     Cmp::Less => age < limit,
                 }
             }
+            Condition::Context { name, op } => {
+                let name = name.trim();
+                let in_it = f.contexts.iter().any(|c| fold_case(&c.name) == fold_case(name));
+                match op {
+                    Cmp::Greater => in_it,
+                    Cmp::Less => !in_it,
+                }
+            }
+            Condition::ContextCount { cmp, n } => {
+                let count = f.contexts.len() as u32;
+                match cmp {
+                    Cmp::Greater => count >= *n,
+                    Cmp::Less => count <= *n,
+                }
+            }
+            Condition::State { name } => {
+                let name = name.trim();
+                f.contexts.iter().any(|c| c.kind == crate::tags::ContextKind::State && fold_case(&c.name) == fold_case(name))
+            }
+            Condition::Orphan => f.contexts.is_empty(),
+            Condition::Changed { since } => f.modified_ms > 0 && f.modified_ms >= *since,
         }
     }
 }

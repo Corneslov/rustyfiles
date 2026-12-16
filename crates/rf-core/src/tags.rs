@@ -282,6 +282,16 @@ impl TagStore {
         self.items.values().filter(|v| v.tags.contains(&id)).count()
     }
 
+    /// The contexts the path carries, as the rules see them: every tag on it, with its name and
+    /// its kind (a plain label is one too).
+    pub fn contexts_of(&self, p: &Path) -> Vec<crate::organize::rule::ContextFact> {
+        self.tags_of(p)
+            .iter()
+            .filter_map(|id| self.def(*id))
+            .map(|d| crate::organize::rule::ContextFact { id: d.id, name: d.name.clone(), kind: d.kind })
+            .collect()
+    }
+
     /// Whether `p` itself or anything under it carries a tag (any letter case).
     pub fn holds(&self, p: &Path) -> bool {
         let k = key(p);

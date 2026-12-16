@@ -121,6 +121,23 @@ fn condition_words(c: &Condition, tr: &dyn Fn(&'static str) -> String) -> String
             };
             with(key, days.to_string())
         }
+        Condition::Context { name, op } => {
+            let key = match op {
+                Cmp::Greater => tr(T!("bağlamı “{x}” olan")),
+                Cmp::Less => tr(T!("bağlamı “{x}” olmayan")),
+            };
+            with(key, name.trim().to_string())
+        }
+        Condition::ContextCount { cmp, n } => {
+            let key = match cmp {
+                Cmp::Greater => tr(T!("en az {x} bağlamı olan")),
+                Cmp::Less => tr(T!("en çok {x} bağlamı olan")),
+            };
+            with(key, n.to_string())
+        }
+        Condition::State { name } => with(tr(T!("durumu “{x}” olan")), name.trim().to_string()),
+        Condition::Orphan => tr(T!("bağlamı olmayan")),
+        Condition::Changed { since } => with(tr(T!("değiştirilme tarihi {x} ve sonrası olan")), crate::format::date(*since)),
     }
 }
 

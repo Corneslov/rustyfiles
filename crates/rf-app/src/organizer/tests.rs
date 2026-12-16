@@ -1,7 +1,7 @@
 // (not `use super::*`: gpui's own `test` attribute would come with it)
 use super::{Problem, Source, blank_rule, classify, editor, from_outcome, kind_labels, make_plan, mark_undone, plural, refusal, result_title, rules_of_folder, starter_rule, was_undone};
 use rf_core::organize::store::RulesFile;
-use rf_core::organize::{Action, Condition, FileKind, ProtectedPaths};
+use rf_core::organize::{Action, Cmp, Condition, FileKind, ProtectedPaths};
 use std::path::{Path, PathBuf};
 
 /// Every user-facing Turkish text of the engine and the runner (marked `T!("...")` / `tx("...")`
@@ -67,6 +67,45 @@ fn the_starter_is_the_downloads_to_pictures_example_and_is_not_saved() {
 }
 
 #[test]
+fn a_rule_asks_about_the_contexts_the_files_are_in() {
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("rf-organizer-ctx-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _cleanup = Cleanup(dir.clone());
+    std::fs::write(dir.join("a.jpg"), "1").unwrap();
+    std::fs::write(dir.join("b.jpg"), "2").unwrap();
+
+    // the tags: one file is in the project "Atlas", the other one is in no context at all
+    let mut store = rf_core::tags::TagStore::default();
+    let project = store.add_with("Atlas", 0x0A84FF, rf_core::tags::ContextKind::Project);
+    store.toggle(&[dir.join("a.jpg")], project);
+
+    let mut r = blank_rule(dir.clone());
+    r.name = "atlas".into();
+    r.conditions = vec![Condition::Context { name: "Atlas".into(), op: Cmp::Greater }];
+    r.action = Action::MoveToTemplate { template: format!(r"{}\Atlas", dir.display()) };
+    let plan = make_plan(&[r], &Source::Scan { root: dir.clone(), subfolders: false }, &Default::default(), &ProtectedPaths::default(), &store, &|| false);
+    let names: Vec<String> = plan.steps.iter().map(|s| s.source.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["a.jpg"], "only the file that is in the project");
+
+    // and the other way round: the file in no context at all
+    let mut r = blank_rule(dir.clone());
+    r.name = "bağlamı olmayan".into();
+    r.conditions = vec![Condition::Orphan];
+    r.action = Action::MoveToTemplate { template: format!(r"{}\Yalnız", dir.display()) };
+    let plan = make_plan(&[r], &Source::Scan { root: dir.clone(), subfolders: false }, &Default::default(), &ProtectedPaths::default(), &store, &|| false);
+    let names: Vec<String> = plan.steps.iter().map(|s| s.source.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["b.jpg"], "the file in no context");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn rules_are_grouped_by_folder_whatever_the_spelling() {
     let mut f = RulesFile::default();
     let mut a = blank_rule(PathBuf::from(r"C:\Users\Ali\Downloads"));
@@ -107,7 +146,7 @@ fn the_plan_of_a_real_folder_uses_the_apps_kinds_and_labels() {
     r.name = "tür".into();
     r.conditions = vec![Condition::Kind { kinds: vec![FileKind::Image, FileKind::Document] }];
     r.action = Action::MoveToTemplate { template: format!(r"{}\{{kind}}", dir.display()) };
-    let plan = make_plan(&[r], &Source::Scan { root: dir.clone(), subfolders: false }, &Default::default(), &ProtectedPaths::default(), &|| false);
+    let plan = make_plan(&[r], &Source::Scan { root: dir.clone(), subfolders: false }, &Default::default(), &ProtectedPaths::default(), &Default::default(), &|| false);
     let mut dests: Vec<String> = plan
         .steps
         .iter()
@@ -129,7 +168,7 @@ fn the_plan_of_a_real_folder_uses_the_apps_kinds_and_labels() {
     assert!(kind_labels().iter().all(|l| !l.is_empty()));
     assert_eq!(plan.ignored, 1, "the partial download is left alone");
     // the same files, as paths a watcher reported: one stat each
-    let plan = make_plan(&[], &Source::Paths(vec![dir.join("a.jpg"), dir.join("yok.jpg")]), &Default::default(), &ProtectedPaths::default(), &|| false);
+    let plan = make_plan(&[], &Source::Paths(vec![dir.join("a.jpg"), dir.join("yok.jpg")]), &Default::default(), &ProtectedPaths::default(), &Default::default(), &|| false);
     assert!(plan.steps.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -235,7 +274,7 @@ fn a_junction_to_a_protected_place_is_refused_like_the_place_itself() {
     let mut r = blank_rule(link.clone());
     r.name = "r".into();
     r.action = Action::MoveTo { folder: base.join("hedef") };
-    let plan = make_plan(&[r], &Source::Scan { root: link.clone(), subfolders: false }, &Default::default(), &protected, &|| false);
+    let plan = make_plan(&[r], &Source::Scan { root: link.clone(), subfolders: false }, &Default::default(), &protected, &Default::default(), &|| false);
     assert!(plan.steps.is_empty(), "nothing is planned in a protected place");
     assert_eq!(plan.unusable.len(), 1);
     assert!(real.join("a.jpg").exists());

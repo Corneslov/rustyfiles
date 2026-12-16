@@ -214,9 +214,11 @@ fn kick(key: &str, cx: &mut App) {
     let source = if p.rescan { Source::Scan { root: want.folder.clone(), subfolders: want.tree } } else { Source::Paths(p.paths.iter().cloned().collect()) };
     let attempt = p.attempt;
     let protected = super::protected();
+    // the tags: the rules that ask about a project or a state look at them
+    let tags = cx.global::<crate::tags::Tags>().0.clone();
     let task = cx.background_spawn({
         let rules = rules.clone();
-        async move { super::make_plan(&rules, &source, &skip, &protected, &|| false) }
+        async move { super::make_plan(&rules, &source, &skip, &protected, &tags, &|| false) }
     });
     let key = key.to_string();
     cx.spawn(async move |cx| {

@@ -32,10 +32,32 @@ enum Field {
     Size,
     Modified,
     Created,
+    /// In the context with this name (or not in it).
+    Context,
+    /// In that many contexts or more.
+    ContextCount,
+    /// In the state with this name.
+    State,
+    /// In no context at all.
+    Orphan,
+    /// Changed on or after this day.
+    Changed,
 }
 
 impl Field {
-    const ALL: [Field; 6] = [Field::Name, Field::Extension, Field::Kind, Field::Size, Field::Modified, Field::Created];
+    const ALL: [Field; 11] = [
+        Field::Name,
+        Field::Extension,
+        Field::Kind,
+        Field::Size,
+        Field::Modified,
+        Field::Created,
+        Field::Context,
+        Field::ContextCount,
+        Field::State,
+        Field::Orphan,
+        Field::Changed,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -45,6 +67,11 @@ impl Field {
             Field::Size => t!("Boyut"),
             Field::Modified => t!("Değiştirme tarihi"),
             Field::Created => t!("Oluşturma tarihi"),
+            Field::Context => t!("Bağlam"),
+            Field::ContextCount => t!("Bağlam sayısı"),
+            Field::State => t!("Durum"),
+            Field::Orphan => t!("Bağlamı olmayan"),
+            Field::Changed => t!("Değiştirilme"),
         }
     }
 }
@@ -57,7 +84,11 @@ fn value_hint(field: Field) -> &'static str {
         Field::Extension => t!("jpg, png"),
         Field::Size => "5",
         Field::Modified | Field::Created => "30",
-        Field::Kind => "",
+        Field::Context => "Project Atlas",
+        Field::ContextCount => "3",
+        Field::State => "Onaylandı",
+        Field::Changed => "2026-11-05",
+        Field::Kind | Field::Orphan => "",
     }
 }
 
@@ -74,6 +105,10 @@ fn cmp_label(field: Field, cmp: Cmp) -> &'static str {
     match (field, cmp) {
         (Field::Size, Cmp::Greater) => t!("şundan büyük"),
         (Field::Size, Cmp::Less) => t!("şundan küçük"),
+        (Field::Context, Cmp::Greater) => t!("bulunduğu"),
+        (Field::Context, Cmp::Less) => t!("bulunmadığı"),
+        (Field::ContextCount, Cmp::Greater) => t!("en az"),
+        (Field::ContextCount, Cmp::Less) => t!("en çok"),
         (_, Cmp::Greater) => t!("daha eski"),
         (_, Cmp::Less) => t!("daha yeni"),
     }
@@ -264,6 +299,29 @@ impl EditorView {
                 r.text.update(cx, |s, cx| s.set_value(days.to_string(), window, cx));
                 r
             }
+            Condition::Context { name, op } => {
+                let mut r = Self::blank_row(Field::Context, window, cx);
+                r.cmp = *op;
+                r.text.update(cx, |s, cx| s.set_value(name.clone(), window, cx));
+                r
+            }
+            Condition::ContextCount { cmp, n } => {
+                let mut r = Self::blank_row(Field::ContextCount, window, cx);
+                r.cmp = *cmp;
+                r.text.update(cx, |s, cx| s.set_value(n.to_string(), window, cx));
+                r
+            }
+            Condition::State { name } => {
+                let r = Self::blank_row(Field::State, window, cx);
+                r.text.update(cx, |s, cx| s.set_value(name.clone(), window, cx));
+                r
+            }
+            Condition::Orphan => Self::blank_row(Field::Orphan, window, cx),
+            Condition::Changed { since } => {
+                let r = Self::blank_row(Field::Changed, window, cx);
+                r.text.update(cx, |s, cx| s.set_value(rf_core::format::date_iso(*since), window, cx));
+                r
+            }
         }
     }
 
@@ -280,6 +338,17 @@ impl EditorView {
             Field::Modified | Field::Created => {
                 let days: u32 = text.trim().parse().map_err(|_| t!("Gün sayısı için bir tam sayı yazın").to_string())?;
                 Condition::Age { field: if row.field == Field::Modified { TimeField::Modified } else { TimeField::Created }, cmp: row.cmp, days }
+            }
+            Field::Context => Condition::Context { name: text, op: row.cmp },
+            Field::ContextCount => {
+                let n: u32 = text.trim().parse().map_err(|_| t!("Bağlam sayısı için bir tam sayı yazın").to_string())?;
+                Condition::ContextCount { cmp: row.cmp, n }
+            }
+            Field::State => Condition::State { name: text },
+            Field::Orphan => Condition::Orphan,
+            Field::Changed => {
+                let since = rf_core::format::date_iso_ms(&text).ok_or_else(|| t!("Geçerli bir tarih yazın (YYYY-AA-GG)").to_string())?;
+                Condition::Changed { since }
             }
         })
     }
@@ -624,7 +693,7 @@ impl Render for EditorView {
                             .collect()
                     })
                 }
-                Field::Size | Field::Modified | Field::Created => {
+                Field::Size | Field::Modified | Field::Created | Field::Context | Field::ContextCount => {
                     let cur = row.cmp;
                     select_box_h(SharedString::from(format!("ed-op-{i}")), &p, cmp_label(field, cur), 32., move |_| {
                         [Cmp::Greater, Cmp::Less]
@@ -644,6 +713,8 @@ impl Render for EditorView {
                     })
                 }
                 Field::Extension | Field::Kind => div().min_w(px(180.)).text_sm().text_color(p.text_secondary).child(t!("şunlardan biri")).into_any_element(),
+                // the state is named, the orphan and the changed day ask for nothing
+                Field::State | Field::Orphan | Field::Changed => div().min_w(px(180.)).into_any_element(),
             };
             let value: AnyElement = match field {
                 Field::Kind => {
@@ -701,6 +772,12 @@ impl Render for EditorView {
                     .child(div().text_sm().text_color(p.text_secondary).child(t!("günden")))
                     .into_any_element(),
                 Field::Name | Field::Extension => div().flex_1().min_w_0().child(input_box(&row.text, &p)).into_any_element(),
+                // the name of the context, the number of them, the name of the state, the day
+                Field::Context | Field::ContextCount | Field::State | Field::Changed => {
+                    div().flex_1().min_w_0().child(input_box(&row.text, &p)).into_any_element()
+                }
+                // a file in no context at all: nothing to type
+                Field::Orphan => div().flex_1().min_w_0().into_any_element(),
             };
             let is_age = matches!(field, Field::Modified | Field::Created);
             // (Turkish puts the number first: "30 günden daha eski")
@@ -956,8 +1033,12 @@ mod tests {
             let hint = value_hint(f);
             match f {
                 Field::Size | Field::Modified | Field::Created => assert!(hint.parse::<u32>().is_ok(), "{hint:?}"),
+                Field::ContextCount => assert!(hint.parse::<u32>().is_ok(), "{hint:?}"),
                 Field::Kind => assert!(hint.is_empty()),
-                Field::Name | Field::Extension => assert!(!hint.is_empty() && hint.parse::<u32>().is_err(), "{hint:?}"),
+                Field::Orphan => assert!(hint.is_empty()),
+                Field::Name | Field::Extension | Field::Context | Field::State => assert!(!hint.is_empty() && hint.parse::<u32>().is_err(), "{hint:?}"),
+                // the day is written in ISO 8601
+                Field::Changed => assert!(rf_core::format::date_iso_ms(hint).is_some(), "{hint:?}"),
             }
         }
         assert_ne!(value_hint(Field::Name), value_hint(Field::Extension));
