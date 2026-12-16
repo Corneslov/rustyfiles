@@ -3480,5 +3480,11 @@ pub const EN: &[(&str, &str)] = &[
     ("Task", "Task"),
     ("Team", "Team"),
     ("Manage tags…", "Manage tags…"),
+    // The bulk rename: the names given one for each file
+    ("Ad ata", "Assign names"),
+    ("Her dosya için bir ad", "One name for each file"),
+    ("Her dosya için bir ad (her satır bir dosya)", "One name for each file (one line per file)"),
+    ("Ya da her dosya için bir şablon ({context} bağlamın adı)", "Or a template for every file ({context} is the name of the context)"),
+    ("atlas-hero-{context}.png", "atlas-hero-{context}.png"),
 ];
 

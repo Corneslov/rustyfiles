@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -30,6 +30,8 @@ enum Tab {
     Pattern,
     Case,
     Affix,
+    /// The names given one for each file: the standard a whole collection is brought to.
+    Assign,
 }
 
 pub struct BulkRename {
@@ -45,6 +47,12 @@ pub struct BulkRename {
     step: Entity<InputState>,
     prefix: Entity<InputState>,
     suffix: Entity<InputState>,
+    /// The names given one for each file, one per line.
+    assign: Entity<TextareaState>,
+    /// A name for every file, with `{context}` for the context it is in.
+    assign_pattern: Entity<InputState>,
+    /// The context of each file (the first one it carries), for the template above.
+    contexts: Vec<String>,
     case_insensitive: bool,
     regex: bool,
     include_ext: bool,
@@ -127,15 +135,36 @@ impl BulkRename {
         let step = mk(window, cx, "1", "1");
         let prefix = mk(window, cx, t!("Önek"), "");
         let suffix = mk(window, cx, t!("Sonek"), "");
+        let assign = cx.new(|cx| TextareaState::new(window, cx).placeholder(t!("Her dosya için bir ad")));
+        let assign_pattern = mk(window, cx, t!("atlas-hero-{context}.png"), "");
+
+        // the context of each file: the first one it carries (the template's `{context}`)
+        let store = cx.global::<crate::tags::Tags>().0.clone();
+        let contexts: Vec<String> = paths
+            .iter()
+            .map(|p| {
+                store
+                    .contexts_of(p)
+                    .first()
+                    .and_then(|c| store.def(c.id))
+                    .map(|d| crate::tags::display_name(d))
+                    .unwrap_or_default()
+            })
+            .collect();
 
         let mut subs = Vec::new();
-        for input in [&find, &replace, &pattern, &start, &step, &prefix, &suffix] {
+        for input in [&find, &replace, &pattern, &start, &step, &prefix, &suffix, &assign_pattern] {
             subs.push(cx.subscribe_in(input, window, |this, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     this.recompute(cx);
                 }
             }));
         }
+        subs.push(cx.subscribe_in(&assign, window, |this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.recompute(cx);
+            }
+        }));
         find.update(cx, |s, cx| s.focus(window, cx));
 
         let mut this = Self {
@@ -151,6 +180,9 @@ impl BulkRename {
             step,
             prefix,
             suffix,
+            assign,
+            assign_pattern,
+            contexts,
             case_insensitive: true,
             regex: false,
             include_ext: false,
@@ -179,8 +211,40 @@ impl BulkRename {
             Tab::Pattern => Mode::Pattern { pattern: text(&self.pattern), start: num(&self.start), step: num(&self.step) },
             Tab::Case => Mode::Case(self.case_kind),
             Tab::Affix => Mode::PrefixSuffix { prefix: text(&self.prefix), suffix: text(&self.suffix) },
+            Tab::Assign => Mode::Assign { names: self.assign_names(cx) },
         };
         RenameSpec { mode, include_ext: self.include_ext, existing: self.siblings.clone() }
+    }
+
+    /// The new names of the files: the template with the context of each file, or the list the
+    /// user pasted, one name for each file in the order of the list.
+    fn assign_names(&self, cx: &App) -> Vec<String> {
+        let pattern = self.assign_pattern.read(cx).value().to_string();
+        if !pattern.trim().is_empty() {
+            return self
+                .items
+                .iter()
+                .enumerate()
+                .map(|(i, it)| {
+                    let (stem, ext) = rename::split_ext(&it.name, it.is_dir);
+                    let context = self.contexts.get(i).cloned().unwrap_or_default();
+                    rename::expand_template(&pattern, |tok| match tok {
+                        "context" => Some(context.clone()),
+                        "name" => Some(stem.to_string()),
+                        "ext" => Some(ext.trim_start_matches('.').to_string()),
+                        "n" => Some((i + 1).to_string()),
+                        _ => None,
+                    })
+                })
+                .collect();
+        }
+        self.assign
+            .read(cx)
+            .value()
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect()
     }
 
     fn recompute(&mut self, cx: &mut Context<Self>) {
@@ -376,7 +440,13 @@ impl Render for BulkRename {
             );
 
         // Mode segmented control
-        let tabs = [(Tab::Find, t!("Bul ve değiştir")), (Tab::Pattern, t!("Desen")), (Tab::Case, t!("Büyük/küçük harf")), (Tab::Affix, t!("Önek/sonek"))];
+        let tabs = [
+            (Tab::Find, t!("Bul ve değiştir")),
+            (Tab::Pattern, t!("Desen")),
+            (Tab::Case, t!("Büyük/küçük harf")),
+            (Tab::Affix, t!("Önek/sonek")),
+            (Tab::Assign, t!("Ad ata")),
+        ];
         let mut seg = h_flex().p_0p5().gap_0p5().rounded(theme::RADIUS).bg(p.hover);
         for (i, (t, label)) in tabs.into_iter().enumerate() {
             seg = seg.child(chip(("br-tab", i), label, self.tab == t, &p).on_click(cx.listener(move |this, _, _, cx| {
@@ -465,6 +535,16 @@ impl Render for BulkRename {
                 .gap_3()
                 .child(field(t!("Önek"), &self.prefix, &p))
                 .child(field(t!("Sonek (uzantıdan önce)"), &self.suffix, &p))
+                .into_any_element(),
+            Tab::Assign => v_flex()
+                .gap_2()
+                .child(
+                    v_flex()
+                        .gap_1()
+                        .child(div().text_xs().text_color(p.text_secondary).child(t!("Her dosya için bir ad (her satır bir dosya)")))
+                        .child(crate::text_menu::textarea(&self.assign).h(px(72.)).w_full()),
+                )
+                .child(field(t!("Ya da her dosya için bir şablon ({context} bağlamın adı)"), &self.assign_pattern, &p))
                 .into_any_element(),
         };
 

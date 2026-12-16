@@ -45,6 +45,10 @@ pub enum Mode {
     Pattern { pattern: String, start: i64, step: i64 },
     Case(CaseKind),
     PrefixSuffix { prefix: String, suffix: String },
+    /// The names given one for each item, in order: the standard a whole collection is brought to
+    /// ("IMG_2034.png" -> "atlas-hero-desktop.png"). A name without an extension of its own keeps
+    /// the file's; a name with one is used as it is.
+    Assign { names: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,6 +247,19 @@ fn find_regex(spec: &RenameSpec) -> Option<Result<regex::Regex, RenameError>> {
 }
 
 fn transform(item: &RenameItem, idx: usize, spec: &RenameSpec, re: Option<&Result<regex::Regex, RenameError>>) -> Result<String, RenameError> {
+    // the names given one for each item: they are the new names as they are
+    if let Mode::Assign { names } = &spec.mode {
+        let given = names.get(idx).map(|s| s.trim()).unwrap_or("");
+        if given.is_empty() {
+            return Ok(item.name.clone());
+        }
+        let (_, own_ext) = split_ext(given, false);
+        if own_ext.is_empty() {
+            // no extension of its own: the file keeps its own
+            return Ok(format!("{given}{}", split_ext(&item.name, item.is_dir).1));
+        }
+        return Ok(given.to_string());
+    }
     let (stem, ext) = split_ext(&item.name, item.is_dir);
     let (target, tail): (&str, &str) = if spec.include_ext { (&item.name, "") } else { (stem, ext) };
     let body = match &spec.mode {
@@ -286,6 +303,8 @@ fn transform(item: &RenameItem, idx: usize, spec: &RenameSpec, re: Option<&Resul
             format!("{words}{ext_part}")
         }
         Mode::PrefixSuffix { prefix, suffix } => format!("{prefix}{target}{suffix}"),
+        // (the names given are handled above, before the extension is split off)
+        Mode::Assign { .. } => target.to_string(),
     };
     Ok(format!("{body}{tail}"))
 }
@@ -662,6 +681,33 @@ mod tests {
         let want: HashSet<String> = ["b", "c", "y", "same"].iter().map(|s| s.to_string()).collect();
         assert_eq!(fs, want);
         assert_eq!(plan(&[("a.txt".into(), "A.txt".into())], |i| format!("~t{i}")), vec![st("a.txt", "A.txt")]);
+    }
+
+    #[test]
+    fn the_names_given_one_for_each_file_are_the_new_names() {
+        let items: Vec<RenameItem> = ["IMG_2034.png", "IMG_2035.png", "IMG_2036.png"].iter().map(|n| RenameItem::new(*n, false, 0)).collect();
+        let spec = RenameSpec { mode: Mode::Assign { names: vec!["atlas-hero-desktop.png".into(), "atlas-hero-mobile.png".into(), "atlas-hero-dark.png".into()] }, include_ext: false, existing: vec![] };
+        let got: Vec<String> = compute(&items, &spec).into_iter().map(|r| r.unwrap()).collect();
+        assert_eq!(got, ["atlas-hero-desktop.png", "atlas-hero-mobile.png", "atlas-hero-dark.png"]);
+
+        // a name without an extension of its own keeps the file's
+        let spec = RenameSpec { mode: Mode::Assign { names: vec!["atlas-hero-desktop".into()] }, ..spec.clone() };
+        let got: Vec<String> = compute(&items[..1], &spec).into_iter().map(|r| r.unwrap()).collect();
+        assert_eq!(got, ["atlas-hero-desktop.png"]);
+
+        // nothing given for a file: it keeps its name
+        let spec = RenameSpec { mode: Mode::Assign { names: vec!["a.png".into()] }, ..spec.clone() };
+        let got: Vec<String> = compute(&items, &spec).into_iter().map(|r| r.unwrap()).collect();
+        assert_eq!(got, ["a.png", "IMG_2035.png", "IMG_2036.png"]);
+
+        // two files to the same name is a conflict, as in the other modes
+        let spec = RenameSpec { mode: Mode::Assign { names: vec!["a.png".into(), "a.png".into()] }, ..spec.clone() };
+        let got = compute(&items[..2], &spec);
+        assert!(got.iter().all(|r| matches!(r, Err(RenameError::Duplicate))), "{got:?}");
+
+        // a name that is not a name is refused
+        let spec = RenameSpec { mode: Mode::Assign { names: vec!["a<b.png".into()] }, ..spec.clone() };
+        assert!(matches!(compute(&items[..1], &spec).into_iter().next().unwrap(), Err(RenameError::InvalidChars)));
     }
 
     #[test]
