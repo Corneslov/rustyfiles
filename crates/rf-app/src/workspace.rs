@@ -1216,6 +1216,9 @@ pub const SELECT_TAB_PREFIX: &str = "\u{1}select-tab:";
 
 /// A second launch on a shell folder (a phone, Network…) reaches the running window as this
 /// prefix plus the folder's parsing name (and, in a saved session, a tab and its name).
+/// The places of the graph and the glossary in a session record.
+const GRAPH_PREFIX: &str = "rustyfiles:graph\t";
+const GLOSSARY_PREFIX: &str = "rustyfiles:glossary\t";
 pub const SHELL_PREFIX: &str = "rustyfiles-shell:";
 
 /// How a tab is kept in the saved session: a folder's path, a search's folder, the Recycle Bin
@@ -1223,6 +1226,9 @@ pub const SHELL_PREFIX: &str = "rustyfiles-shell:";
 fn session_text(loc: &Location) -> String {
     match loc {
         Location::Path(p) => rf_core::history::redact_credentials(&p.to_string_lossy()),
+        // the graph of a folder and the glossary of a file: their own places, with the path behind
+        Location::Graph(p) => format!("{GRAPH_PREFIX}{}", p.to_string_lossy()),
+        Location::Glossary(p) => format!("{GLOSSARY_PREFIX}{}", p.to_string_lossy()),
         Location::Search { root, .. } => root.to_string_lossy().into_owned(),
         Location::RecycleBin => "shell:RecycleBinFolder".into(),
         Location::Downloads => "rustyfiles:downloads".into(),
@@ -1245,7 +1251,16 @@ fn session_record(tabs: &[(Location, Option<(Location, bool)>)]) -> (Vec<String>
 
 /// Where a place written by [`session_text`] leads back to.
 fn session_place(text: &str) -> Location {
-    if text.is_empty() { Location::Home } else { parse_launch(text).0 }
+    if text.is_empty() {
+        return Location::Home;
+    }
+    if let Some(p) = text.strip_prefix(GRAPH_PREFIX) {
+        return Location::Graph(std::path::PathBuf::from(p));
+    }
+    if let Some(p) = text.strip_prefix(GLOSSARY_PREFIX) {
+        return Location::Glossary(std::path::PathBuf::from(p));
+    }
+    parse_launch(text).0
 }
 
 /// The second panes to open again when `tabs` tabs came back: for each tab that exists the first pane the record names for it (a
@@ -3266,6 +3281,18 @@ impl Workspace {
                 .detach();
             };
             items.insert(5, Item::action(t!("Terminalde aç"), MenuIcon::Lucide(L::SquareTerminal), open));
+            // the tab's file as a glossary: its terms, its contexts, the files with it
+            if let Some(path) = self.tabs.get(ix).and_then(|t| t.view().read(cx).location().path()) {
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("tsv")) {
+                    let glossary_path = path.to_path_buf();
+                    let me2 = me.clone();
+                    items.insert(6, Item::action(t!("Glosary olarak aç"), MenuIcon::Lucide(L::FileText), move |w: &mut Window, cx: &mut App| {
+                        let _ = me2.update(cx, |ws, cx| {
+                            ws.open_tab_beside(rf_core::Location::Glossary(glossary_path.clone()), None, true, w, cx);
+                        });
+                    }));
+                }
+            }
             // the tab's folder as a graph: its files and the contexts they are in
             {
                 let me2 = me.clone();

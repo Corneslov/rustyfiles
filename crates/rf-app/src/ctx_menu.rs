@@ -760,6 +760,15 @@ impl FolderView {
                 None => Item::sub(t!("Sıkıştır"), compress_icon, sub_items),
             });
         }
+        // a table of terms: the glossary of a file (the terms, the contexts it is in, the files with it)
+        if items.len() == 1 && items[0].is_file() {
+            let path = items[0].clone();
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("tsv")) {
+                v.push(Item::action(t!("Glosary olarak aç"), icon(L::FileText), act(me, move |_, _, cx| {
+                    cx.emit(FolderEvent::OpenInNewTab(rf_core::Location::Glossary(path.clone())));
+                })));
+            }
+        }
         // the converter's rows (pictures, archives, text and documents, PDF pages, tables, audio, video): the same rows the convert
         // ring offers while dragging
         if mp.convert && !in_archive && let Some(rows) = convert_rows(items) {

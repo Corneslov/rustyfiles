@@ -1821,6 +1821,8 @@ pub struct FolderView {
     disk_usage: Option<Entity<crate::disk_usage::DiskUsageView>>,
     /// The graph of the folder (its files and the contexts they are in).
     graph: Option<Entity<crate::graph_view::GraphView>>,
+    /// The glossary of a file (its terms, its contexts, the files with it).
+    glossary: Option<Entity<crate::glossary_view::GlossaryView>>,
     /// HyperDownload's page, while this view shows it.
     downloads: Option<Entity<crate::downloads_view::DownloadsView>>,
     /// Git status of the repository containing this folder (if any).
@@ -2243,6 +2245,7 @@ impl FolderView {
             _bin_sub: None,
             disk_usage: None,
             graph: None,
+            glossary: None,
             downloads: None,
             git: None,
             git_commits: None,
@@ -2335,6 +2338,7 @@ impl FolderView {
             Location::Tag(_) => L::Tag,
             Location::View(_) => L::ListFilter,
             Location::Graph(_) => L::Network,
+            Location::Glossary(_) => L::FileText,
             Location::Library { .. } => L::Library,
             Location::Shell { parsing, .. } if parsing.eq_ignore_ascii_case(rf_win::shellfolder::THIS_PC) => L::Monitor,
             Location::Shell { .. } => L::Usb,
@@ -12432,6 +12436,19 @@ impl Render for FolderView {
                     }
                 };
                 self.wrap_nav_anim(div().size_full().child(gv).into_any_element(), true)
+            }
+            Location::Glossary(root) => {
+                // the glossary of the file: its terms, its contexts, the files with it
+                let root = root.clone();
+                let gl = match &self.glossary {
+                    Some(gl) => gl.clone(),
+                    _ => {
+                        let gl = cx.new(|cx| crate::glossary_view::GlossaryView::new(root, cx));
+                        self.glossary = Some(gl.clone());
+                        gl
+                    }
+                };
+                self.wrap_nav_anim(div().size_full().child(gl).into_any_element(), true)
             }
             Location::Downloads => {
                 let dv = match &self.downloads {
