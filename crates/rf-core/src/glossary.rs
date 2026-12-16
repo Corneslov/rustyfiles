@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 /// The states a term can be in.
-pub const STATES: [&str; 6] = ["Draft", "In progress", "Needs review", "Approved", "Archived", "Deprecated"];
+pub const STATES: [&str; 8] = ["Draft", "In progress", "In review", "Needs review", "Needs update", "Approved", "Archived", "Deprecated"];
 
 /// One term of the glossary.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
