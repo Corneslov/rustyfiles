@@ -1819,6 +1819,8 @@ pub struct FolderView {
     _bin_sub: Option<Subscription>,
     /// The disk usage page of this tab (kept while the tab stays on that folder).
     disk_usage: Option<Entity<crate::disk_usage::DiskUsageView>>,
+    /// The graph of the folder (its files and the contexts they are in).
+    graph: Option<Entity<crate::graph_view::GraphView>>,
     /// HyperDownload's page, while this view shows it.
     downloads: Option<Entity<crate::downloads_view::DownloadsView>>,
     /// Git status of the repository containing this folder (if any).
@@ -2240,6 +2242,7 @@ impl FolderView {
             recycle: None,
             _bin_sub: None,
             disk_usage: None,
+            graph: None,
             downloads: None,
             git: None,
             git_commits: None,
@@ -2331,6 +2334,7 @@ impl FolderView {
             Location::Search { .. } => L::Search,
             Location::Tag(_) => L::Tag,
             Location::View(_) => L::ListFilter,
+            Location::Graph(_) => L::Network,
             Location::Library { .. } => L::Library,
             Location::Shell { parsing, .. } if parsing.eq_ignore_ascii_case(rf_win::shellfolder::THIS_PC) => L::Monitor,
             Location::Shell { .. } => L::Usb,
@@ -12415,6 +12419,19 @@ impl Render for FolderView {
                     }
                 };
                 self.wrap_nav_anim(div().size_full().child(dv).into_any_element(), true)
+            }
+            Location::Graph(root) => {
+                // the graph of the folder: its files and the contexts they are in
+                let root = root.clone();
+                let gv = match &self.graph {
+                    Some(gv) => gv.clone(),
+                    _ => {
+                        let gv = cx.new(|cx| crate::graph_view::GraphView::new(root, cx));
+                        self.graph = Some(gv.clone());
+                        gv
+                    }
+                };
+                self.wrap_nav_anim(div().size_full().child(gv).into_any_element(), true)
             }
             Location::Downloads => {
                 let dv = match &self.downloads {

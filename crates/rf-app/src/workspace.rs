@@ -3257,6 +3257,7 @@ impl Workspace {
         if let Some(dir) = self.tabs.get(ix).and_then(|t| tab_terminal_dir(t.view().read(cx).location())) {
             #[cfg(windows)]
             let in_explorer = dir.clone();
+            let graph_dir = dir.clone();
             let open = move |_: &mut Window, cx: &mut App| {
                 let dir = dir.clone();
                 cx.background_spawn(async move {
@@ -3265,6 +3266,15 @@ impl Workspace {
                 .detach();
             };
             items.insert(5, Item::action(t!("Terminalde aç"), MenuIcon::Lucide(L::SquareTerminal), open));
+            // the tab's folder as a graph: its files and the contexts they are in
+            {
+                let me2 = me.clone();
+                items.insert(6, Item::action(t!("Grafiği göster"), MenuIcon::Lucide(L::Network), move |w: &mut Window, cx: &mut App| {
+                    let _ = me2.update(cx, |ws, cx| {
+                        ws.open_tab_beside(rf_core::Location::Graph(graph_dir.clone()), None, true, w, cx);
+                    });
+                }));
+            }
             // the tab's folder in Windows' own File Explorer, for what only Explorer's menus carry, such as an encryption
             // program's right-click entries (issue 2845). Explorer's own "open in new window" verb, so it is not handed back to us
             // when rustyfiles is the default; its window is left alone by the catch of Explorer windows
@@ -5620,6 +5630,8 @@ impl Workspace {
         if path.parent().is_none() && !rf_win::localized::is_network(&path) {
             items.push(Item::action(t!("Disk kullanımını göster"), MenuIcon::Lucide(L::ChartPie), with(|ws, p, w, cx| ws.open_tab_beside(Location::DiskUsage(p), None, true, w, cx))));
         }
+        // the graph of a folder: its files and the contexts they are in
+        items.push(Item::action(t!("Grafiği göster"), MenuIcon::Lucide(L::Network), with(|ws, p, w, cx| ws.open_tab_beside(Location::Graph(p), None, true, w, cx))));
         // Windows' own Map / Disconnect network drive, on a drive's row (discussion 1063: they were in the command palette only, and
         // were looked for here, as in File Explorer's This PC)
         if path.parent().is_none() {

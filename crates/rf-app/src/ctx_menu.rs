@@ -820,8 +820,13 @@ impl FolderView {
         // a saved view of the folder under the cursor: the files of a place that answer a question
         if items.len() == 1 && items[0].is_dir() {
             let folder = items[0].clone();
+            let for_the_view = folder.clone();
             v.push(Item::action(t!("Görünüm olarak kaydet…"), icon(L::ListFilter), act(me, move |_, w, cx| {
-                crate::views_dialog::open(None, Some(folder.clone()), w, cx);
+                crate::views_dialog::open(None, Some(for_the_view.clone()), w, cx);
+            })));
+            // the graph of the folder: its files and the contexts they are in
+            v.push(Item::action(t!("Grafiği göster"), icon(L::Network), act(me, move |_, _, cx| {
+                cx.emit(FolderEvent::OpenInNewTab(rf_core::Location::Graph(folder.clone())));
             })));
         }
         if mp.select {

@@ -3482,6 +3482,10 @@ pub const EN: &[(&str, &str)] = &[
     ("Manage tags…", "Manage tags…"),
     // The saved views: a place and a question
     ("Filtreler", "Filters"),
+    ("Grafik", "Graph"),
+    ("Grafiği göster", "Show the graph"),
+    ("Grafik hazırlanıyor…", "The graph is being made…"),
+    ("Grafik: soldaki bağlamlar, sağdaki dosyalar", "The graph: the contexts on the left, the files on the right"),
     ("Filtre", "Filter"),
     ("Kaydedilmiş görünümler: bir klasörün dosyaları, bir kez yazılan soruya cevap verir", "The saved views: the files of a folder, answering a question written once"),
     ("Yeni filtre", "New filter"),

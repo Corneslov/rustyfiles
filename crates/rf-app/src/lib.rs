@@ -106,6 +106,7 @@ mod stopped_drives;
 mod usb_hotkey;
 mod transfer_view;
 mod tags;
+mod graph_view;
 mod views;
 mod views_dialog;
 mod undo;
