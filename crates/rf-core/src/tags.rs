@@ -5,12 +5,83 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// What a tag is a label of: a plain colored label, or a context the file belongs to (a project,
+/// a client, a language, an environment, a task, a team) or its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextKind {
+    /// A plain label: the seven the store starts with, and any the user adds.
+    #[default]
+    Free,
+    Project,
+    Client,
+    Language,
+    Environment,
+    Task,
+    Team,
+    /// The state of a file: Draft, In progress, Needs review, Approved, Archived, Deprecated.
+    State,
+}
+
+impl ContextKind {
+    pub const ALL: [ContextKind; 8] = [
+        ContextKind::Free,
+        ContextKind::Project,
+        ContextKind::Client,
+        ContextKind::Language,
+        ContextKind::Environment,
+        ContextKind::Task,
+        ContextKind::Team,
+        ContextKind::State,
+    ];
+
+    /// Every kind but the plain label: a context a file belongs to.
+    pub fn is_context(self) -> bool {
+        self != ContextKind::Free
+    }
+}
+
+/// The names the store starts with. Their texts belong to the interface, so they are shown
+/// translated; a name the user typed is shown as it is, in every language.
+const STANDARD_NAMES: [&str; 7] = ["Kırmızı", "Turuncu", "Sarı", "Yeşil", "Mavi", "Mor", "Gri"];
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TagDef {
     pub id: u32,
     pub name: String,
     /// 0xRRGGBB
     pub color: u32,
+    /// What the tag is a label of: a plain label, a project, a state…
+    #[serde(default)]
+    pub kind: ContextKind,
+    /// The name is one of the interface's own texts (the seven the store starts with) and is
+    /// shown translated; a name the user typed is shown as it is.
+    #[serde(default = "yes")]
+    pub localized: bool,
+    /// The name in a language of its own ("de-DE" -> "Übersetzung"); empty: the name above.
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
+    /// The folder the context belongs to: the canonical place of the files in it.
+    #[serde(default)]
+    pub root: Option<PathBuf>,
+}
+
+/// `true`, for the fields whose value before the change was true.
+fn yes() -> bool {
+    true
+}
+
+impl TagDef {
+    /// The name in this language: the one the user gave for it, or the default one.
+    pub fn name_in(&self, lang: &str) -> &str {
+        self.names.get(lang).map(|s| s.as_str()).unwrap_or(self.name.as_str())
+    }
+}
+
+impl Default for TagDef {
+    fn default() -> Self {
+        TagDef { id: 0, name: String::new(), color: 0x8E8E93, kind: ContextKind::Free, localized: false, names: BTreeMap::new(), root: None }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -44,7 +115,16 @@ impl Default for TagStore {
             defs: defaults
                 .iter()
                 .enumerate()
-                .map(|(i, (n, c))| TagDef { id: i as u32 + 1, name: n.to_string(), color: *c })
+                .map(|(i, (n, c))| TagDef {
+                    id: i as u32 + 1,
+                    name: n.to_string(),
+                    color: *c,
+                    kind: ContextKind::Free,
+                    // the seven start with the interface's own texts, so they are shown translated
+                    localized: true,
+                    names: BTreeMap::new(),
+                    root: None,
+                })
                 .collect(),
             items: BTreeMap::new(),
             next_id: defaults.len() as u32 + 1,
@@ -66,16 +146,67 @@ impl TagStore {
 
     /// Creates a tag; returns its id.
     pub fn add(&mut self, name: &str, color: u32) -> u32 {
+        self.add_with(name, color, ContextKind::Free)
+    }
+
+    /// Creates a tag of a kind (a plain label, a project, a state…); returns its id.
+    pub fn add_with(&mut self, name: &str, color: u32, kind: ContextKind) -> u32 {
         let id = self.next_id.max(self.defs.iter().map(|d| d.id + 1).max().unwrap_or(1));
         self.next_id = id + 1;
-        self.defs.push(TagDef { id, name: name.trim().to_string(), color });
+        self.defs.push(TagDef {
+            id,
+            name: name.trim().to_string(),
+            color,
+            kind,
+            // a name the user typed is shown as it is, in every language
+            localized: false,
+            names: BTreeMap::new(),
+            root: None,
+        });
         id
     }
 
     pub fn rename(&mut self, id: u32, name: &str) {
         if let Some(d) = self.defs.iter_mut().find(|d| d.id == id) {
             d.name = name.trim().to_string();
+            // the name is the user's now, not one of the interface's texts
+            d.localized = false;
         }
+    }
+
+    /// The kind of a tag: what it is a label of.
+    pub fn set_kind(&mut self, id: u32, kind: ContextKind) {
+        if let Some(d) = self.defs.iter_mut().find(|d| d.id == id) {
+            d.kind = kind;
+        }
+    }
+
+    /// The name of a tag in a language of its own; an empty name takes it away.
+    pub fn set_name_for(&mut self, id: u32, lang: &str, name: &str) {
+        let Some(d) = self.defs.iter_mut().find(|d| d.id == id) else { return };
+        let name = name.trim();
+        if lang.is_empty() || name.is_empty() {
+            d.names.remove(lang);
+        } else {
+            d.names.insert(lang.to_string(), name.to_string());
+        }
+    }
+
+    /// The folder a context belongs to: the canonical place of the files in it.
+    pub fn set_root(&mut self, id: u32, root: Option<PathBuf>) {
+        if let Some(d) = self.defs.iter_mut().find(|d| d.id == id) {
+            d.root = root;
+        }
+    }
+
+    /// The tags of a kind (the plain labels, the projects, the states…).
+    pub fn defs_of_kind(&self, kind: ContextKind) -> impl Iterator<Item = &TagDef> + '_ {
+        self.defs.iter().filter(move |d| d.kind == kind)
+    }
+
+    /// The state a file is in: the first tag of the kind State on it.
+    pub fn state_of(&self, p: &Path) -> Option<&TagDef> {
+        self.tags_of(p).iter().find_map(|id| self.def(*id)).filter(|d| d.kind == ContextKind::State)
     }
 
     pub fn recolor(&mut self, id: u32, color: u32) {
@@ -146,6 +277,11 @@ impl TagStore {
         self.items.values().filter(|v| v.tags.contains(&id)).map(|v| v.path.clone()).collect()
     }
 
+    /// How many items carry the tag.
+    pub fn count_of(&self, id: u32) -> usize {
+        self.items.values().filter(|v| v.tags.contains(&id)).count()
+    }
+
     /// Whether `p` itself or anything under it carries a tag (any letter case).
     pub fn holds(&self, p: &Path) -> bool {
         let k = key(p);
@@ -170,6 +306,16 @@ impl TagStore {
             for key in inside {
                 self.items.remove(&key);
             }
+        }
+    }
+
+    /// A store written before the tags had kinds and names of their own: the seven the store starts
+    /// with keep the translated name of the interface, anything else is a name the user typed and
+    /// is shown as it is. A tag whose name was changed by hand keeps that choice even when the
+    /// name happens to be one of the seven.
+    fn migrate(&mut self) {
+        for d in &mut self.defs {
+            d.localized = d.localized && STANDARD_NAMES.contains(&d.name.as_str());
         }
     }
 
@@ -213,6 +359,7 @@ impl TagStore {
         match serde_json::from_str::<TagStore>(text.trim_start_matches('\u{feff}')) {
             Ok(mut store) => {
                 store.rekey();
+                store.migrate();
                 store
             }
             Err(_) => {
@@ -357,5 +504,61 @@ mod tests {
         s.forget(&[PathBuf::from(r"C:\A")]);
         assert!(s.items.is_empty(), "a delete takes away what it found");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tag_has_a_kind_and_a_name_of_its_own() {
+        let mut s = TagStore::default();
+        let id = s.add_with("Project Atlas", 0x0A84FF, ContextKind::Project);
+        assert_eq!(s.def(id).unwrap().kind, ContextKind::Project);
+        assert!(s.def(id).unwrap().kind.is_context());
+        assert!(!s.def(id).unwrap().localized, "a name the user typed is shown as it is");
+
+        // the name in a language of its own
+        s.set_name_for(id, "de-DE", "Projekt Atlas");
+        assert_eq!(s.def(id).unwrap().name_in("de-DE"), "Projekt Atlas");
+        assert_eq!(s.def(id).unwrap().name_in("ru-RU"), "Project Atlas", "no name for that language: the default one");
+        s.set_name_for(id, "de-DE", "");
+        assert_eq!(s.def(id).unwrap().name_in("de-DE"), "Project Atlas", "an empty name takes it away");
+
+        // the seven the store starts with keep the name of the interface
+        assert!(s.def(1).unwrap().localized);
+        assert_eq!(s.def(1).unwrap().kind, ContextKind::Free);
+
+        // a rename makes the name the user's
+        s.rename(1, "Kırmızı");
+        assert!(!s.def(1).unwrap().localized);
+    }
+
+    #[test]
+    fn a_store_written_before_the_kinds_keeps_the_seven_names_translated() {
+        // a tags.json from before the tags had kinds and names of their own: the seven are there,
+        // and a name of the user's own is on one of them.
+        let dir = std::env::temp_dir().join(format!("rf-tags-kinds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("tags.json");
+        std::fs::write(
+            &file,
+            r#"{"defs":[{"id":1,"name":"Kırmızı","color":1},{"id":9,"name":"Проект","color":2}],"items":{},"next_id":10}"#,
+        )
+        .unwrap();
+        let s = TagStore::load(&file);
+        assert!(s.def(1).unwrap().localized, "one of the seven: its name is the interface's text");
+        assert!(!s.def(9).unwrap().localized, "a name the user typed: shown as it is");
+        assert_eq!(s.def(9).unwrap().kind, ContextKind::Free, "no kind before: a plain label");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_state_of_a_file_is_the_tag_of_the_kind_state_on_it() {
+        let mut s = TagStore::default();
+        let approved = s.add_with("Approved", 0x30D158, ContextKind::State);
+        let p = PathBuf::from(r"C:\A.txt");
+        assert!(s.state_of(&p).is_none());
+        s.toggle(&[p.clone()], approved);
+        assert_eq!(s.state_of(&p).unwrap().name, "Approved");
+        // a plain label on the same file is not a state
+        s.toggle(&[p.clone()], 1);
+        assert_eq!(s.state_of(&p).unwrap().name, "Approved", "the first state on it");
     }
 }

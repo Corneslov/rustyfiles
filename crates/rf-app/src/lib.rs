@@ -54,6 +54,7 @@ mod prompt;
 mod text_menu;
 mod hover_tip;
 mod prop_chooser;
+mod tag_names;
 mod hash_panel;
 mod i18n;
 mod i18n_en;

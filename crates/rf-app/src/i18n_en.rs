@@ -3452,5 +3452,14 @@ pub const EN: &[(&str, &str)] = &[
     ("USB sürücüsünü zorla durdur / yeniden bağla", "Force-stop the USB drive / reconnect it"),
     ("Kısayol ilk çıkarılabilir USB sürücüsünü zorla durdurur; durdurulmuş bir sürücü varsa onu yeniden bağlar. Zorla durdurma yönetici yardımcısını ister", "The shortcut force-stops the first removable USB drive; if a drive is stopped it reconnects it instead. Force-stopping needs the administrator helper"),
     ("Kısayol seçin", "Choose a shortcut"),
+    // The tag manager: the kinds a tag can have. English in both places (the Turkish is the
+    // maintainer's to word); the language and the state are texts of the interface already.
+    ("Free", "Free"),
+    ("Project", "Project"),
+    ("Client", "Client"),
+    ("Environment", "Environment"),
+    ("Task", "Task"),
+    ("Team", "Team"),
+    ("Manage tags…", "Manage tags…"),
 ];
 

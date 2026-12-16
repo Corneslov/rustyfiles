@@ -2295,7 +2295,7 @@ impl FolderView {
     pub fn title(&self, cx: &App) -> String {
         if let Location::Tag(id) = self.location() {
             if let Some(d) = cx.global::<crate::tags::Tags>().0.def(*id) {
-                return format!("{} {}", crate::t!("Etiket:"), crate::i18n::td(&d.name));
+                return format!("{} {}", crate::t!("Etiket:"), crate::tags::display_name(d));
             }
         }
         if let Location::Shell { name, .. } = self.location() {
@@ -3752,7 +3752,7 @@ impl FolderView {
                         store
                             .defs
                             .iter()
-                            .filter(|d| rf_core::entry::fold_case(&d.name) == name || rf_core::entry::fold_case(&crate::i18n::td(&d.name)) == name)
+                            .filter(|d| rf_core::entry::fold_case(&d.name) == name || rf_core::entry::fold_case(&crate::tags::display_name(d)) == name)
                             .flat_map(|d| store.paths_with(d.id))
                             .filter(|p| p.starts_with(&root))
                             .collect()
@@ -4511,7 +4511,7 @@ impl FolderView {
         let mut map = std::collections::HashMap::new();
         for (order, d) in store.defs.iter().enumerate() {
             for p in store.paths_with(d.id) {
-                map.entry(p).or_insert((order as u32, d.name.clone()));
+                map.entry(p).or_insert((order as u32, crate::tags::display_name(d)));
             }
         }
         self.tag_snap = Arc::new(map);
@@ -9391,7 +9391,7 @@ impl FolderView {
                     if let Some(d) = store.def(*id) {
                         cell = cell.child(div().size(px(8.)).flex_shrink_0().rounded_full().bg(crate::tags::color(d.color)));
                         if i == 0 {
-                            cell = cell.child(Self::held_text(crate::i18n::td(&d.name), cx));
+                            cell = cell.child(Self::held_text(crate::tags::display_name(d), cx));
                         }
                     }
                 }
@@ -10403,7 +10403,7 @@ impl FolderView {
         // every tag with how many items carry it
         let tags: Vec<(u32, String, u32, usize)> = {
             let store = &cx.global::<crate::tags::Tags>().0;
-            store.defs.iter().map(|d| (d.id, d.name.clone(), d.color, store.paths_with(d.id).len())).collect()
+            store.defs.iter().map(|d| (d.id, crate::tags::display_name(d), d.color, store.paths_with(d.id).len())).collect()
         };
         let home_selected = self.home_selected.clone();
         // a tile that a click selected (`home_tile_click`)

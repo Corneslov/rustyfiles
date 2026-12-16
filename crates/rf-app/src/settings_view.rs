@@ -5223,11 +5223,15 @@ fn actions(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
 }
 
 fn tags(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
-    let defs = cx.global::<crate::tags::Tags>().0.defs.clone();
+    let store = cx.global::<crate::tags::Tags>().0.clone();
+    let defs = store.defs.clone();
     let mut list = v_flex().py_1();
     for d in defs {
         let (id, name, color) = (d.id, d.name.clone(), d.color);
         let rename_name = name.clone();
+        let count = store.count_of(id);
+        let kind = d.kind;
+        let names_count = d.names.len();
         list = list.child(
             h_flex()
                 .min_h(px(48.))
@@ -5254,7 +5258,51 @@ fn tags(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
                             fluent_menu::show(Menu { quick: Vec::new(), items }, ev.position(), window, cx);
                         }),
                 )
-                .child(div().flex_1().text_sm().child(crate::i18n::td(&name)))
+                .child(div().flex_1().text_sm().child(crate::tags::display_name(&d)))
+                // how many files carry the tag
+                .child(div().text_xs().text_color(p.text_secondary).child(format!("{}", count)))
+                // what the tag is a label of: a plain label, a project, a state...
+                .child(
+                    div()
+                        .id(("tag-kind", id as usize))
+                        .px_2()
+                        .py_1()
+                        .rounded(theme::RADIUS_SM)
+                        .border_1()
+                        .border_color(p.border)
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .cursor_pointer()
+                        .child(crate::tags::kind_label(kind))
+                        .on_click(move |ev: &ClickEvent, window, cx| {
+                            let items = rf_core::tags::ContextKind::ALL
+                                .iter()
+                                .map(|k| {
+                                    let k = *k;
+                                    Item::action(crate::tags::kind_label(k), MenuIcon::Lucide(L::Tag), move |_, cx| {
+                                        crate::tags::update(cx, |t| t.set_kind(id, k));
+                                    })
+                                    .checked(k == kind)
+                                })
+                                .collect();
+                            fluent_menu::show(Menu { quick: Vec::new(), items }, ev.position(), window, cx);
+                        }),
+                )
+                // the names the tag carries in the other languages
+                .child(
+                    div()
+                        .id(("tag-names", id as usize))
+                        .size(px(28.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::RADIUS_SM)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(p.hover))
+                        .child(Icon::new(L::Languages).size(px(14.)).text_color(p.text_secondary))
+                        .on_click(move |_, window, cx| crate::tag_names::open(id, window, cx)),
+                )
+                .child(div().text_xs().text_color(p.text_tertiary).child(format!("{}", names_count)))
                 .child(button(("tag-edit", id as usize), p, t!("Yeniden adlandır"), move |window, cx| {
                     // the box starts from the name the list shows: a tag the app came with is kept under its Turkish name and shown
                     // in the interface's language, and the box began with the Turkish one (issue 320)

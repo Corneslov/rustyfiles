@@ -16,9 +16,9 @@ pub fn load() -> Tags {
     Tags(path().map(|p| TagStore::load(&p)).unwrap_or_default())
 }
 
-pub fn update(cx: &mut App, f: impl FnOnce(&mut TagStore)) {
+pub fn update<T>(cx: &mut App, f: impl FnOnce(&mut TagStore) -> T) -> T {
     static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    cx.update_global::<Tags, _>(|t, _| f(&mut t.0));
+    let out = cx.update_global::<Tags, _>(|t, _| f(&mut t.0));
     let snapshot = cx.global::<Tags>().0.clone();
     let seq = GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
@@ -32,6 +32,7 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut TagStore)) {
         }
     });
     cx.refresh_windows();
+    out
 }
 
 /// After a deletion of ours: the deleted items that carried a tag (or held tagged items) are looked at on the disk, off this thread,
@@ -91,6 +92,34 @@ pub fn first_color(path: &std::path::Path, cx: &App) -> Option<Hsla> {
     cx.global::<Tags>().0.first_color(path).map(color)
 }
 
+/// The name of a kind, in the language of the interface.
+pub fn kind_label(kind: rf_core::tags::ContextKind) -> &'static str {
+    match kind {
+        // the six kinds with no text of their own yet: English in both places (the Turkish is the
+        // maintainer's to word); the language and the state are texts of the interface already
+        rf_core::tags::ContextKind::Free => crate::t!("Free"),
+        rf_core::tags::ContextKind::Project => crate::t!("Project"),
+        rf_core::tags::ContextKind::Client => crate::t!("Client"),
+        rf_core::tags::ContextKind::Language => crate::t!("Dil"),
+        rf_core::tags::ContextKind::Environment => crate::t!("Environment"),
+        rf_core::tags::ContextKind::Task => crate::t!("Task"),
+        rf_core::tags::ContextKind::Team => crate::t!("Team"),
+        rf_core::tags::ContextKind::State => crate::t!("Durum"),
+    }
+}
+
+/// The name of a tag as it is shown: the one the user gave for the language of the interface, or
+/// the default one. The default one is translated when it is one of the interface's own texts (the
+/// seven the store starts with); a name the user typed is shown as it is, in every language.
+pub fn display_name(d: &rf_core::tags::TagDef) -> String {
+    let lang = crate::i18n::active().resolve().code();
+    match d.names.get(lang) {
+        Some(n) => n.clone(),
+        None if d.localized => crate::i18n::td(&d.name),
+        None => d.name.clone(),
+    }
+}
+
 /// Colored badge dot placed at the top-right corner of a `relative()` folder icon container.
 pub fn corner_dot(tag_color: Hsla, ring: Hsla) -> Div {
     div()
@@ -114,7 +143,7 @@ pub fn menu_items(paths: &[PathBuf], cx: &App) -> Vec<crate::fluent_menu::Item> 
         .map(|d| {
             let all = !paths.is_empty() && paths.iter().all(|p| store.has(p, d.id));
             let (paths, id) = (paths.to_vec(), d.id);
-            Item::action(crate::i18n::td(&d.name), MenuIcon::Dot(color(d.color)), move |_, cx| {
+            Item::action(display_name(d), MenuIcon::Dot(color(d.color)), move |_, cx| {
                 update(cx, |t| t.toggle(&paths, id));
             })
             .checked(all)

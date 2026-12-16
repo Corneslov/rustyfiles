@@ -812,6 +812,10 @@ impl FolderView {
         }
         if mp.tags && !in_archive {
             v.push(Item::sub(t!("Etiketler"), icon(L::Tag), tag_items(me, items, cx)));
+            // the tags themselves: their names, their kinds, their colours (Settings › Tags)
+            v.push(Item::action(t!("Etiketleri yönet…"), icon(L::Settings2), act(me, move |_, _, cx| {
+                crate::settings_view::open_page(crate::settings_view::Page::Tags, cx);
+            })));
         }
         if mp.select {
             v.push(Item::sub(t!("Seç"), icon(L::SquareCheck), select_items(me, true, self.is_compared(), cx)));
